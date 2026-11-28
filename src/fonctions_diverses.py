@@ -47,18 +47,18 @@ def compute_dt(u: np.ndarray, v: np.ndarray, dx: float, dy: float, par: dict) ->
     umax = max(np.abs(u).max(), par["U0"])
     vmax = max(np.abs(v).max(), par["U0"])
     dt = min(par["dt_max"], par["cfl"] * min(dx / umax, dy / vmax))
-    if par["diffusion_method"] == "explicit":
+    if par["fourier"] != None:
         dt = min(dt, par["fourier"] * min(dx, dy) ** 2 / par["nu"])
     return float(dt)
  
  
 # ----------------------------------------------------------------- diagnostics
-@njit
+
 def kinetic_energy(u: np.ndarray, v: np.ndarray, dx: float, dy: float) -> float:
     """Énergie cinétique par unité de masse : 1/2 * somme(u^2 + v^2) * dx * dy."""
     return float(0.5 * np.sum(u ** 2 + v ** 2) * dx * dy)
  
-@njit
+
 def max_divergence(u: np.ndarray, v: np.ndarray, dx: float, dy: float) -> float:
     """Max de |div u| sur les nœuds intérieurs : mesure la qualité de la projection.
     Utilise schemas_espace.divergence (fichier d'un coéquipier)."""

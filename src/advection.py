@@ -24,13 +24,6 @@ par["time_scheme"] (euler, rk2_heun...). Les deux choix sont INDÉPENDANTS.
 
     advection_step :  q  --(schéma en temps appliqué à F_advection)-->  q*  --(CL)-->  (u_star, v_star)
 
-SCHÉMAS QUI MÉLANGENT ESPACE ET TEMPS (Lax-Wendroff...)
--------------------------------------------------------
-Ils ne se découpent pas en « F + schéma en temps » (INTERFACES, section 8).
-Pour en ajouter un : écrire une fonction avec la signature de advection_step
-et l'enregistrer dans COUPLED_ADVECTION_STEPS sous le nom utilisé dans le .yml
-(advection_scheme: lax_wendroff). advection_step l'utilisera automatiquement,
-sans toucher au reste.
 
 CONVENTIONS (voir INTERFACES.md)
 --------------------------------
@@ -110,8 +103,8 @@ def advection_method_of_lines(u, v, t, dt, dx, dy, par):
     time_step = get_time_scheme(par["time_scheme"])
 
 
-def F(q):  #truc bizarre ici
-    return F_advection(q, dx, dy, par)
+    def F(q):  #le faire dans la fonction permet d'avoir F qui n'appelle que q et pas les dx, dy, par qui sont connus dans la fonction
+        return F_advection(q, dx, dy, par)
 
     u_star, v_star = time_step((u, v), F, dt)
     apply_bc_velocity(u_star, v_star, t + dt, par)      # en place, sur nos tableaux
