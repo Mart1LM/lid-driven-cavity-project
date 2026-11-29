@@ -15,7 +15,7 @@ import os
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
- 
+
  
 # ----------------------------------------------------------------- grille et champs
 def make_grid(par: dict):
@@ -72,6 +72,7 @@ def steady_residual(u: np.ndarray, u_new: np.ndarray, dt: float) -> float:
  
  
 # ----------------------------------------------------------------- validation (Ghia)
+
 def ghia_reference(Re: float, data_dir: str = "data") -> dict:
     """Lit les points de référence de Ghia, Ghia & Shin (1982).
  
@@ -90,7 +91,7 @@ def ghia_reference(Re: float, data_dir: str = "data") -> dict:
     x, v = np.loadtxt(fv, delimiter=";", skiprows=0, unpack=True)
     return {"y": y, "u": u, "x": x, "v": v}
  
- 
+
 def centerline_profiles(u: np.ndarray, v: np.ndarray, x: np.ndarray, y: np.ndarray):
     """Profils sur les lignes médianes, par interpolation linéaire entre nœuds.
  
@@ -393,26 +394,26 @@ def load_fields(path: str):
     d = np.load(path)
     return d["u"], d["v"], d["p"], float(d["t"]), int(d["n"])
 
-def make_run_dir(par):
-    """
-    Construit le chemin du sous-dossier de sortie d'une simulation.
+# def make_run_dir(par):
+#     """
+#     Construit le chemin du sous-dossier de sortie d'une simulation.
 
-    Le nom du sous-dossier résume les paramètres principaux du cas
-    (Reynolds, grille, schémas, solveur de Poisson), par exemple
-    results/Re100_65x65_rk2_heun_upwind1_sor.
+#     Le nom du sous-dossier résume les paramètres principaux du cas
+#     (Reynolds, grille, schémas, solveur de Poisson), par exemple
+#     results/Re100_65x65_rk2_heun_upwind1_sor.
 
-    Parameters
-    ----------
-    par : dict
-        Dictionnaire des paramètres lu dans le .yml (clés Re, nx, ny,
-        time_scheme, advection_scheme, poisson_solver, out_dir).
+#     Parameters
+#     ----------
+#     par : dict
+#         Dictionnaire des paramètres lu dans le .yml (clés Re, nx, ny,
+#         time_scheme, advection_scheme, poisson_solver, out_dir).
 
-    Returns
-    -------
-    run_dir : str
-        Chemin du sous-dossier, de la forme out_dir/<nom_du_cas>.
-    """
-    name = (f"Re{par['Re']:g}_{par['nx']}x{par['ny']}"
-            f"_{par['time_scheme']}_{par['advection_scheme']}"
-            f"_{par['poisson_solver']}")
-    return os.path.join(par["out_dir"], name)
+#     Returns
+#     -------
+#     run_dir : str
+#         Chemin du sous-dossier, de la forme out_dir/<nom_du_cas>.
+#     """
+#     name = (f"Re{par['Re']:g}_{par['nx']}x{par['ny']}"
+#             f"_{par['time_scheme']}_{par['advection_scheme']}"
+#             f"_{par['poisson_solver']}")
+#     return os.path.join(par["out_dir"], name)

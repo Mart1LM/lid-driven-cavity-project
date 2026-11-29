@@ -118,6 +118,7 @@ def rk2_heun(q, F, dt):
 
     return tuple(q_new)
 
+
 def rk4(q, F, dt):
     """
     Méthode de Runge-Kutta classique (RK4), ordre 4.

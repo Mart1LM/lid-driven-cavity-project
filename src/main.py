@@ -45,9 +45,9 @@ def main(config_path: str):
         "u": u.copy(),
         "v": v.copy()
     }]
-    os.makedirs(par["out_dir"], exist_ok=True)
-    out = fd.make_run_dir(par)                       # <- nouveau : sous-dossier du cas
-    os.makedirs(out, exist_ok=True)               # <- remplace makedirs(par["out_dir"], ...)
+
+    out = par["out_dir"]
+                
     print(f"Sorties dans : {out}")
     history = {"t": [], "res_steady": [], "div_max": [], "ke": []}
     print(f"Cas : Re = {par['Re']:g}, grille {par['nx']}x{par['ny']}, "

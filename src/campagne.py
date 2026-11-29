@@ -66,7 +66,7 @@ import sys
 import time
 import traceback
 from contextlib import redirect_stderr, redirect_stdout
-
+import fonctions_diverses as fd
 import numpy as np
 import yaml
 
@@ -91,10 +91,9 @@ BASE = {
     # avec --set pressure_scheme=fwd_bwd.
     "poisson_solver": "sor",
     "tol": 1.0e-6, "maxiter": 5000,
-    "steady_tol": 1.0e-6,
-    "every_n_steps": 500,
-    "snapshot_dt": 0.25,
-    "snapshot_max": 1000
+    "steady_tol": 4*1.0e-5,
+    "every_n_steps": 100,
+    "snapshot_every_n_steps": 100  # fréquence de la visualisation transitoire
 }
 
 # Niveaux de pas de temps : nom -> (cfl, fourier). fourier <= 0.25 (sinon validate_params refuse).
@@ -114,13 +113,13 @@ T_END_DEFAULT = 100.0
 PRESETS = {
     "smoke":    {"re": [100.0],               "nx": [17, 33],      "levels": ["ref"],                    "t_end": 2.0},
     "standard": {"re": [100.0, 400.0, 1000.0], "nx": [33, 65],      "levels": ["ref", "div2"],           "t_end": None},
-    "full":     {"re": [100.0, 400.0, 1000.0], "nx": [33, 65, 129], "levels": ["ref", "div2", "div4"],   "t_end": None},
+    "full":     {"re": [100.0, 400.0, 1000.0,3200,5000,7500,10000,50000], "nx": [33, 65, 129,257], "levels": ["ref"],   "t_end": None},
     "stress":   {"re": [100.0, 1000.0, 5000.0], "nx": [33, 65],     "levels": ["ref", "plus", "extreme"], "t_end": 20.0},
 }
 
 # Minimum de u sur la ligne verticale médiane, Ghia et al. (1982), grille 129x129.
 # VALEURS DE MÉMOIRE : à vérifier contre l'article avant de les citer dans le rapport.
-GHIA_U_MIN = {100.0: -0.21090, 400.0: -0.32726, 1000.0: -0.38289}
+GHIA_U_MIN = {100.0: -0.21090, 400.0: -0.32726, 1000.0: -0.38289, 3200:-0.41933, 5000 :-0.43643, 7500 : -0.43590, 10000:-0.42735}
 
 
 # ==========================================================================
@@ -175,8 +174,8 @@ def build_case_list(re_list, nx_list, levels, t_end_fixed, cases_dir, out_dir, o
     Retourne : liste de dict {name, Re, nx, level, cfg_path, out_dir, par}.
     """
     cases = []
-    for re in re_list:
-        for nx in nx_list:
+    for nx in nx_list:
+        for re in re_list:   
             for level in levels:
                 name = case_name(re, nx, level)
                 t_end = t_end_fixed if t_end_fixed is not None else T_END_BY_RE.get(float(re), T_END_DEFAULT)
@@ -301,6 +300,7 @@ def add_comparisons(records):
     """
     for rec in records:
         ghia = GHIA_U_MIN.get(rec["Re"])
+
         if rec["status"] == "ok" and ghia is not None:
             rec["err_ghia_pct"] = 100.0 * abs(rec["u_min"] - ghia) / abs(ghia)
 
@@ -383,7 +383,14 @@ def plot_profiles(records, out_dir):
             ax.plot(prof["u_c"], prof["y"], label=f"n={rec['nx']}, dt {rec['level']}")
         ghia = GHIA_U_MIN.get(re)
         if ghia is not None:
-            ax.axvline(ghia, color="black", ls="--", lw=0.8, label="u_min Ghia (à vérifier)")
+            ax.axvline(ghia, color="black", ls="--", lw=0.8, label="u_min Ghia")
+
+         # Points de référence de Ghia et al. (1982), s'ils existent pour ce Re
+        try:
+            ref = fd.ghia_reference(re)
+            ax.plot(ref["u"], ref["y"], "ro", ms=4, zorder=5, label="Ghia et al. (1982)")
+        except FileNotFoundError as err:
+            print(f"Points de Ghia ignorés pour Re = {re:g} : {err}")
         ax.set_xlabel("u(x = Lx/2, y)")
         ax.set_ylabel("y")
         ax.set_title(f"Re = {re:g} : profils sur la ligne médiane")
