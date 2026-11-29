@@ -91,6 +91,7 @@ def centered2(phi, u, v, dx, dy):
 
 SPACE_SCHEMES = {"upwind1": upwind1, "centered2": centered2}
 
+@njit
 def laplacian(phi, dx, dy):
     """
     Laplacien d'un champ, différences centrées d'ordre 2 à 3 points.
