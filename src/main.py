@@ -20,13 +20,13 @@ import pression
 
  
  
-def advance_one_step(u, v, p, t, dt, dx, dy, par):
+def advance_one_step(u, v, p, t, dt, dx, dy, par, n):
     """Avance l'écoulement de t à t + dt. N'altère pas u, v, p.
  
     Retourne (u_new, v_new, p_new).
     """
     u_star, v_star = advection.advection_step(u, v, t, dt, dx, dy, par)
-    u_2star, v_2star = diffusion.diffusion_step(u_star, v_star, t, dt, dx, dy, par)
+    u_2star, v_2star = diffusion.diffusion_step(u_star, v_star, t, dt, dx, dy, par, n)
     return pression.pressure_step(u_2star, v_2star, p, t, dt, dx, dy, par)
  
  
@@ -47,7 +47,7 @@ def main(config_path: str):
  
     while t < par["t_end"] - 1e-12:
         dt = min(fd.compute_dt(u, v, dx, dy, par), par["t_end"] - t)
-        u_new, v_new, p_new = advance_one_step(u, v, p, t, dt, dx, dy, par)
+        u_new, v_new, p_new = advance_one_step(u, v, p, t, dt, dx, dy, par, n)
  
         res_steady = fd.steady_residual(u, u_new, dt)
         u, v, p = u_new, v_new, p_new

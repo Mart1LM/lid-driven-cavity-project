@@ -25,7 +25,7 @@ EXPECTED = {
 ALLOWED_NAMES = {
     "time_scheme": ["euler", "rk2_heun","rk4"],
     "advection_scheme": ["upwind1", "centered2"],
-    "diffusion_method": ["explicit"],          # plus tard : "adi"
+    "diffusion_method": ["explicit","adi"],          # plus tard : "adi"
     "poisson_solver": ["jacobi", "sor"],
 }
 
@@ -84,7 +84,7 @@ def validate_params(par: dict) -> None:
         raise ValueError("nx et ny doivent être >= 4")
     if par["ramp_time"] < 0 or par["steady_tol"] < 0:
         raise ValueError("'ramp_time' et 'steady_tol' doivent être >= 0 (steady_tol = 0 : désactivé)")
-    if par["fourier"] > 0.25:
+    if par["fourier"] > 0.25 and par["diffusion_method"] == "explicit":
         raise ValueError("'fourier' > 0.25 : instable pour la diffusion explicite en 2D")
     if not 0.0 < par["omega"] < 2.0:
         raise ValueError("'omega' doit être dans ]0, 2[")

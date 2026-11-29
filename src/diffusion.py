@@ -61,7 +61,7 @@ def F_diffusion(q, dx, dy, par):
     return du_dt, dv_dt
 
 
-def diffusion_explicit(u_star, v_star, t, dt, dx, dy, par):
+def diffusion_explicit(u_star, v_star, t, dt, dx, dy, par, n=0):
     """
     Diffusion explicite : schéma en temps (par["time_scheme"]) appliqué à
     F_diffusion, puis CL de vitesse. Mêmes arguments et retour que diffusion_step.
@@ -83,7 +83,7 @@ DIFFUSION_METHODS = {
 }
 
 
-def diffusion_step(u_star, v_star, t, dt, dx, dy, par):
+def diffusion_step(u_star, v_star, t, dt, dx, dy, par, n=0):
     """
     Étape 2 du pas fractionné : avance de dt l'équation
         du/dt = nu * laplacien(u)   (idem pour v).
@@ -106,4 +106,4 @@ def diffusion_step(u_star, v_star, t, dt, dx, dy, par):
             f"diffusion_method inconnue : '{name}'. "
             f"Choix possibles : {list(DIFFUSION_METHODS)}"
         )
-    return DIFFUSION_METHODS[name](u_star, v_star, t, dt, dx, dy, par)
+    return DIFFUSION_METHODS[name](u_star, v_star, t, dt, dx, dy, par, n)
