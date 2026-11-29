@@ -16,8 +16,9 @@ advection_scheme: centered2   # upwind1 | centered2
 diffusion_method: explicit  # explicit (adi plus tard)
 poisson_solver: sor     # jacobi | sor
 tol: 1.0e-6
-maxiter: 5000
+maxiter: 5000 # nombre d'itérations pour calculer le champ de pression
 omega: 1.7
-steady_tol: 1.0e-6      # 0.0 = critère d'arrêt désactivé
+steady_tol: 1.0e-5      # 0.0 = critère d'arrêt désactivé
 every_n_steps: 100
-out_dir: results/
+out_dir: tests/
+snapshot_every_n_steps: 100  # fréquence de la visualisation transitoire
