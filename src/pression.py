@@ -27,7 +27,7 @@ Neumann partout), d'où le retrait de la moyenne à la fin.
 
 LES 4 SOUS-ÉTAPES DE pressure_step
 ----------------------------------
-    1. div  = divergence(u_2star, v_2star)         -> compute_divergence
+    1. div  = divergence(u_2star, v_2star)         -> divergence
     2. p    = solution de (3)                      -> solve_pressure
     3. grad = (dp/dx, dp/dy)                       -> compute_pressure_gradient
     4. u_new, v_new = formule (1) + CL de vitesse  -> correct_velocity
@@ -109,68 +109,27 @@ from poisson import solve_poisson
 # schemas_espace.py) à utiliser pour la divergence et pour le gradient.
 PRESSURE_SPACE_SCHEMES = {
     "centered2": {"div": "centered2", "grad": "centered2"},
-    "fwd_bwd":   {"div": "backward1", "grad": "forward1"},
-    "bwd_fwd":   {"div": "forward1",  "grad": "backward1"},
 }
 
-
-def get_pressure_schemes(par):
-    """
-    Lit par["pressure_scheme"] et renvoie les deux noms de schémas à utiliser.
-
-    Arguments :
-        par : dictionnaire des paramètres (clé optionnelle "pressure_scheme")
-
-    Retourne : (div_scheme, grad_scheme), deux chaînes de caractères
-        à transmettre à schemas_espace.
-
-    Lève ValueError si le nom est inconnu.
-    """
-    name = par.get("pressure_scheme", "centered2")
-    if name not in PRESSURE_SPACE_SCHEMES:
-        raise ValueError(
-            f"pressure_scheme inconnu : '{name}'. "
-            f"Choix possibles : {list(PRESSURE_SPACE_SCHEMES)}"
-        )
-    choice = PRESSURE_SPACE_SCHEMES[name]
-    return choice["div"], choice["grad"]
 
 
 # ==========================================================================
 # Sous-fonctions de l'étape 3
 # ==========================================================================
 
-def compute_divergence(u, v, dx, dy, par):
-    """
-    Divergence de la vitesse avec le schéma choisi pour la pression.
 
-    Sert aussi à MESURER la qualité de la projection : pour comparer des
-    schémas, il faut mesurer la divergence avec le MÊME schéma que celui qui
-    a servi à projeter (voir projection_error).
-
-    Arguments :
-        u, v   : composantes de la vitesse, tableaux (nx, ny)
-        dx, dy : pas d'espace
-        par    : dictionnaire des paramètres
-
-    Retourne : div, tableau (nx, ny), nul sur les nœuds de paroi.
-    """
-    div_scheme, _ = get_pressure_schemes(par)
-    return divergence(u, v, dx, dy)
-
-
-def compute_pressure_gradient(p, dx, dy, par):
+def compute_pressure_gradient(p, dx, dy):
     """
     Gradient de pression (dp/dx, dp/dy) avec le schéma choisi.
 
     Arguments :
         p      : pression, tableau (nx, ny) (CL de pression déjà appliquée)
         dx, dy : pas d'espace
-        par    : dictionnaire des paramètres
+
 
     Retourne : (dpdx, dpdy), deux tableaux (nx, ny), nuls sur les parois.
     """
-    _, grad_scheme = get_pressure_schemes(par)
+
     dpdx = derivative_x(p, dx)
     dpdy = derivative_y(p, dy)
     return dpdx, dpdy
@@ -253,7 +212,7 @@ def correct_velocity(u_2star, v_2star, p, t, dt, dx, dy, par):
     Les dérivées sont nulles sur les parois, donc seuls les nœuds intérieurs
     sont modifiés ; on réapplique ensuite la CL de vitesse sur les parois.
     """
-    dpdx, dpdy = compute_pressure_gradient(p, dx, dy, par)
+    dpdx, dpdy = compute_pressure_gradient(p, dx, dy)
 
     u_new = u_2star - dt / par["rho"] * dpdx
     v_new = v_2star - dt / par["rho"] * dpdy
@@ -282,10 +241,10 @@ def pressure_step(u_2star, v_2star, p, t, dt, dx, dy, par):
         Aucun argument n'est modifié.
     """
     # 1. Ce qui « ne va pas » dans la vitesse : sa divergence
-    div = compute_divergence(u_2star, v_2star, dx, dy, par)
+    div = divergence(u_2star, v_2star, dx, dy)
 
     # 2. La pression qui compense cette divergence (Poisson)
-    p_new = solve_pressure(div, p, dt, dx, dy, par)
+    p_new = solve_pressure(div, p, dt, dx, dy)
 
     # 3 + 4. Gradient de pression, correction de la vitesse, CL
     u_new, v_new = correct_velocity(u_2star, v_2star, p_new, t, dt, dx, dy, par)
@@ -307,4 +266,4 @@ def projection_error(u, v, dx, dy, par):
 
     Retourne : float.
     """
-    return float(np.max(np.abs(compute_divergence(u, v, dx, dy, par))))
+    return float(np.max(np.abs(divergence(u, v, dx, dy))))
