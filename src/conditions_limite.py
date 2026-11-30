@@ -22,9 +22,9 @@ def lid_velocity(t: float, par: dict) -> float:
                     U(t) = U0 * (1 - cos(pi t / ramp_time)) / 2.
     """
     ramp = par["ramp_time"]
-    if ramp <= 0.0 or t >= ramp:
+    if ramp <= 0.0 or t >= 3*ramp:
         return par["U0"]
-    return par["U0"] * 0.5 * (1.0 - np.cos(np.pi * t / ramp))
+    return par["U0"] * (1.0 - np.exp( -t / ramp))
 
 
 
