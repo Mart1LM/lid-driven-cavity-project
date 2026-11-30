@@ -24,13 +24,6 @@ par["time_scheme"] (euler, rk2_heun...). Les deux choix sont INDÉPENDANTS.
 
     advection_step :  q  --(schéma en temps appliqué à F_advection)-->  q*  --(CL)-->  (u_star, v_star)
 
-SCHÉMAS QUI MÉLANGENT ESPACE ET TEMPS (Lax-Wendroff...)
--------------------------------------------------------
-Ils ne se découpent pas en « F + schéma en temps » (INTERFACES, section 8).
-Pour en ajouter un : écrire une fonction avec la signature de advection_step
-et l'enregistrer dans COUPLED_ADVECTION_STEPS sous le nom utilisé dans le .yml
-(advection_scheme: lax_wendroff). advection_step l'utilisera automatiquement,
-sans toucher au reste.
 
 CONVENTIONS (voir INTERFACES.md)
 --------------------------------
@@ -42,9 +35,11 @@ CONVENTIONS (voir INTERFACES.md)
   pression.py. t est l'instant au DÉBUT du pas.
 """
 
+
+
 from schemas_temps_explicite import get_time_scheme
 from conditions_limite import apply_bc_velocity
-from schemas_espace import SPACE_SCHEMES
+from schemas_espace import SPACE_SCHEMES, SPACE_SCHEMES_VAR, get_space_scheme
 
 # Schémas d'advection espace+temps couplés : nom -> fonction ayant la signature
 #   f(u, v, t, dt, dx, dy, par) -> (u_star, v_star)
@@ -52,7 +47,7 @@ from schemas_espace import SPACE_SCHEMES
 COUPLED_ADVECTION_STEPS = {}
 
 
-def convective_term(phi, u, v, dx, dy, scheme):
+def convective_term(phi, u, v, x, y, scheme, raffiner=False):
     """
     Calcule u·dphi/dx + v·dphi/dy avec le schema choisi par son nom.
 
@@ -79,8 +74,11 @@ def convective_term(phi, u, v, dx, dy, scheme):
     """
     if scheme not in SPACE_SCHEMES:
         raise ValueError(f"Schema d'espace inconnu : {scheme}")
-    return SPACE_SCHEMES[scheme](phi, u, v, dx, dy)
-def F_advection(q, dx, dy, par):
+    
+    return get_space_scheme(scheme,raffiner)(phi, u, v, x, y)
+
+
+def F_advection(q, x, y, par):
     """
     Second membre de l'équation de transport : dq/dt = F(q) = -(u.grad)q.
 
@@ -93,27 +91,29 @@ def F_advection(q, dx, dy, par):
     """
     u, v = q
     scheme = par["advection_scheme"]
-    du_dt = -convective_term(u, u, v, dx, dy, scheme)   # transport de u
-    dv_dt = -convective_term(v, u, v, dx, dy, scheme)   # transport de v
+    raffiner = par.get("raffiner_le_maillage", False)
+    du_dt = -convective_term(u, u, v, x, y, scheme,raffiner)   # transport de u
+    dv_dt = -convective_term(v, u, v, x, y, scheme,raffiner)   # transport de v
     return du_dt, dv_dt
 
 
-def advection_method_of_lines(u, v, t, dt, dx, dy, par):
+def advection_method_of_lines(u, v, t, dt, x, y, par):
     """
     Avance de dt par « méthode des lignes » : schéma en temps appliqué à F_advection,
     puis CL de vitesse. Mêmes arguments et retour que advection_step.
     """
     time_step = get_time_scheme(par["time_scheme"])
 
-    def F(q):
-        return F_advection(q, dx, dy, par)
+
+    def F(q):  #le faire dans la fonction permet d'avoir F qui n'appelle que q et pas les dx, dy, par qui sont connus dans la fonction
+        return F_advection(q, x, y, par)
 
     u_star, v_star = time_step((u, v), F, dt)
     apply_bc_velocity(u_star, v_star, t + dt, par)      # en place, sur nos tableaux
     return u_star, v_star
 
 
-def advection_step(u, v, t, dt, dx, dy, par):
+def advection_step(u, v, t, dt, x, y, par):
     """
     Étape 1 du pas fractionné : avance de dt l'équation
         du/dt + u du/dx + v du/dy = 0   (idem pour v).
@@ -132,5 +132,5 @@ def advection_step(u, v, t, dt, dx, dy, par):
     """
     scheme = par["advection_scheme"]
     if scheme in COUPLED_ADVECTION_STEPS:
-        return COUPLED_ADVECTION_STEPS[scheme](u, v, t, dt, dx, dy, par)
-    return advection_method_of_lines(u, v, t, dt, dx, dy, par)
+        return COUPLED_ADVECTION_STEPS[scheme](u, v, t, dt, x, y, par)
+    return advection_method_of_lines(u, v, t, dt, x, y,par)

@@ -4,10 +4,10 @@ Ly: 1.0
 nx: 33
 ny: 33
 rho: 1.0
-Re: 1000.0
+Re: 100.0
 U0: 1.0
 ramp_time: 0.0
-t_end: 40.0
+t_end: 102
 cfl: 0.4
 fourier: 0.2
 dt_max: 1.0e-2          # écrire 1.0e-2 (pas 1e-2 : YAML le lirait comme du texte)
@@ -20,5 +20,8 @@ maxiter: 5000
 omega: 1.7
 steady_tol: 1.0e-6      # 0.0 = critère d'arrêt désactivé
 every_n_steps: 100
-out_dir: results/
+out_dir: tests/sansraff
 snapshot_every_n_steps: 100  # fréquence de la visualisation transitoire
+raffiner_le_maillage: False
+stretch_x: 0
+stretch_y : 0

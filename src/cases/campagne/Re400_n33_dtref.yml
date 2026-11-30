@@ -20,4 +20,4 @@ t_end: 80.0
 cfl: 0.4
 fourier: 0.2
 omega: 1.8215
-out_dir: results/campagne_2_full/Re400_n33_dtref
+out_dir: results/campagne_tests/Re400_n33_dtref

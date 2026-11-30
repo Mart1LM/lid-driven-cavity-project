@@ -20,21 +20,28 @@ import pression
 
  
  
-def advance_one_step(u, v, p, t, dt, dx, dy, par):
+def advance_one_step(u, v, p, t, dt, x, y, par, n):
     """Avance l'écoulement de t à t + dt. N'altère pas u, v, p.
  
     Retourne (u_new, v_new, p_new).
     """
-    u_star, v_star = advection.advection_step(u, v, t, dt, dx, dy, par)
-    u_2star, v_2star = diffusion.diffusion_step(u_star, v_star, t, dt, dx, dy, par)
-    return pression.pressure_step(u_2star, v_2star, p, t, dt, dx, dy, par)
+
+    u_star, v_star = advection.advection_step(u, v, t, dt, x, y, par)
+    u_2star, v_2star = diffusion.diffusion_step(u_star, v_star, t, dt, x, y, par, n)
+    return pression.pressure_step(u_2star, v_2star, p, t, dt, x, y, par)
  
  
 def main(config_path: str):
     """Charge le cas, boucle en temps jusqu'à t_end (ou régime stationnaire), écrit les sorties."""
     par = parametres.load_params(config_path)
-    x, y, dx, dy = fd.make_grid(par)
+    x, y, dx_min, dy_min = fd.make_grid(par)
+    
     u, v, p = fd.init_fields(par["nx"], par["ny"])
+    #================================
+    #solveur qui affine le maillage
+    #================================
+
+    raffiner_le_maillage = par.get("raffiner_le_maillage", False) # raffiner le maillage 
     t, n = 0.0, 0
     cl.apply_bc_velocity(u, v, t, par)           # le couvercle est en place dès t = 0
         # Stockage des instantanés pour l'animation
@@ -47,15 +54,15 @@ def main(config_path: str):
     }]
 
     out = par["out_dir"]
-                
+    os.makedirs(out, exist_ok=True)
     print(f"Sorties dans : {out}")
     history = {"t": [], "res_steady": [], "div_max": [], "ke": []}
     print(f"Cas : Re = {par['Re']:g}, grille {par['nx']}x{par['ny']}, "
-          f"dx = {dx:.3e}, nu = {par['nu']:.3e}")
+          f"dx = {dx_min:.3e}, nu = {par['nu']:.3e}")
  
     while t < par["t_end"] - 1e-12:
-        dt = min(fd.compute_dt(u, v, dx, dy, par), par["t_end"] - t)
-        u_new, v_new, p_new = advance_one_step(u, v, p, t, dt, dx, dy, par)
+        dt = min(fd.compute_dt(u, v, dx_min, dy_min, par), par["t_end"] - t)
+        u_new, v_new, p_new = advance_one_step(u, v, p, t, dt, x, y, par, n)
  
         res_steady = fd.steady_residual(u, u_new, dt)
         u, v, p = u_new, v_new, p_new
@@ -72,8 +79,8 @@ def main(config_path: str):
         if n % par["every_n_steps"] == 0:
             history["t"].append(t)
             history["res_steady"].append(res_steady)
-            history["div_max"].append(fd.max_divergence(u, v, dx, dy))
-            history["ke"].append(fd.kinetic_energy(u, v, dx, dy))
+            history["div_max"].append(fd.max_divergence(u, v, x, y,raffiner_le_maillage ))
+            history["ke"].append(fd.kinetic_energy(u, v, x, y))
             print(f"n = {n:6d}  t = {t:8.3f}  dt = {dt:.2e}  res_steady = {res_steady:.2e}  "
                   f"max|div| = {history['div_max'][-1]:.2e}")
         if res_steady < par["steady_tol"]:        # steady_tol = 0 : critère désactivé
@@ -89,7 +96,8 @@ def main(config_path: str):
     
     fd.save_fields(os.path.join(out, "fields.npz"), u, v, p, t, n)
     fd.plot_velocity(u, v, x, y, os.path.join(out, "velocity.png"))
-    fd.plot_streamlines(u, v, x, y, os.path.join(out, "streamlines.png"))
+    
+    fd.plot_streamlines(u, v, x, y,raffiner_le_maillage, os.path.join(out, "streamlines.png"))
     fd.plot_pressure(p, x, y, os.path.join(out, "pressure.png"))
     fd.plot_transient_animation(
         snapshots,
@@ -98,6 +106,7 @@ def main(config_path: str):
         os.path.join(out, "transient.gif"),
         fps=5
     )
+   
     fd.plot_transient_streamlines(
     snapshots,
     x,

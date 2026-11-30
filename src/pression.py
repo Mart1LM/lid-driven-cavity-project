@@ -95,8 +95,9 @@ CHANGEMENTS D'INTERFACE À DISCUTER AVEC LE GROUPE
 (c) nouvelle clé optionnelle du .yml : pressure_scheme (défaut "centered2").
 """
 import numpy as np
+from numba import njit
 
-from schemas_espace import divergence, derivative_x, derivative_y
+from schemas_espace import get_operators
 from conditions_limite import apply_bc_velocity, apply_bc_pressure
 from poisson import solve_poisson
 
@@ -138,42 +139,24 @@ def get_pressure_schemes(par):
 # ==========================================================================
 # Sous-fonctions de l'étape 3
 # ==========================================================================
-def compute_divergence(u, v, dx, dy, par):
-    """
-    Divergence de la vitesse avec le schéma choisi pour la pression.
+def compute_divergence(u, v, x, y, par):
+    """Divergence de la vitesse (pas variable si par["raffiner_le_maillage"])."""
 
-    Sert aussi à MESURER la qualité de la projection : pour comparer des
-    schémas, il faut mesurer la divergence avec le MÊME schéma que celui qui
-    a servi à projeter (voir projection_error).
-
-    Arguments :
-        u, v   : composantes de la vitesse, tableaux (nx, ny)
-        dx, dy : pas d'espace
-        par    : dictionnaire des paramètres
-
-    Retourne : div, tableau (nx, ny), nul sur les nœuds de paroi.
-    """
-    div_scheme, _ = get_pressure_schemes(par)
-    return divergence(u, v, dx, dy)
+    _, _, _, div = get_operators(par.get("raffiner_le_maillage", False))
+    return div(u, v, x, y)
 
 
-def compute_pressure_gradient(p, dx, dy, par):
-    """
-    Gradient de pression (dp/dx, dp/dy) avec le schéma choisi.
+def compute_pressure_gradient(p, x, y, par):
+    """Gradient de pression (dp/dx, dp/dy), nul sur les parois."""
 
-    Arguments :
-        p      : pression, tableau (nx, ny) (CL de pression déjà appliquée)
-        dx, dy : pas d'espace
-        par    : dictionnaire des paramètres
-
-    Retourne : (dpdx, dpdy), deux tableaux (nx, ny), nuls sur les parois.
-    """
-    _, grad_scheme = get_pressure_schemes(par)
-    dpdx = derivative_x(p, dx)
-    dpdy = derivative_y(p, dy)
+    _, ddx, ddy, _ = get_operators(par.get("raffiner_le_maillage", False))
+    dpdx = ddx(p, x)
+    dpdy = ddy(p, y)
     return dpdx, dpdy
 
 
+
+@njit
 def remove_mean(p):
     """
     Retire la moyenne de la pression (la pression n'est définie qu'à une
@@ -187,7 +170,7 @@ def remove_mean(p):
     return p - np.mean(p)
 
 
-def solve_pressure(div, p0, dt, dx, dy, par):
+def solve_pressure(div, p0, dt, x, y, par):
     """
     Résout l'équation de Poisson   laplacien(p) = rho/dt * div   (équation 3).
 
@@ -198,7 +181,7 @@ def solve_pressure(div, p0, dt, dx, dy, par):
                  la pression change peu d'un pas à l'autre, donc on converge
                  plus vite qu'en partant de zéro.
         dt     : pas de temps
-        dx, dy : pas d'espace
+        x,y
         par    : dictionnaire des paramètres (utilise par["rho"] et, via
                  poisson.solve_poisson, le choix du solveur)
 
@@ -219,16 +202,19 @@ def solve_pressure(div, p0, dt, dx, dy, par):
     b[interior] -= np.mean(b[interior])
 
     # Résolution. On passe une COPIE de p0 pour ne jamais modifier l'argument.
-    p = solve_poisson(b, p0.copy(), dx, dy, par)
+    p = solve_poisson(b, p0.copy(), x, y, par)
 
     # Retrait de la constante arbitraire, puis CL de pression (en place sur p,
     # qui est notre propre tableau) pour que p[0,:] = p[1,:], etc.
     p = remove_mean(p)
     apply_bc_pressure(p)
+     
+
+    
     return p
 
 
-def correct_velocity(u_2star, v_2star, p, t, dt, dx, dy, par):
+def correct_velocity(u_2star, v_2star, p, t, dt, x, y, par):
     """
     Corrige la vitesse avec le gradient de pression (équation 1) :
 
@@ -251,7 +237,7 @@ def correct_velocity(u_2star, v_2star, p, t, dt, dx, dy, par):
     Les dérivées sont nulles sur les parois, donc seuls les nœuds intérieurs
     sont modifiés ; on réapplique ensuite la CL de vitesse sur les parois.
     """
-    dpdx, dpdy = compute_pressure_gradient(p, dx, dy, par)
+    dpdx, dpdy = compute_pressure_gradient(p, x, y, par)
 
     u_new = u_2star - dt / par["rho"] * dpdx
     v_new = v_2star - dt / par["rho"] * dpdy
@@ -263,7 +249,8 @@ def correct_velocity(u_2star, v_2star, p, t, dt, dx, dy, par):
 # ==========================================================================
 # Fonction principale de l'étape 3
 # ==========================================================================
-def pressure_step(u_2star, v_2star, p, t, dt, dx, dy, par):
+
+def pressure_step(u_2star, v_2star, p, t, dt, x, y, par):
     """
     Étape 3 du pas fractionné : projection à divergence nulle.
 
@@ -279,13 +266,13 @@ def pressure_step(u_2star, v_2star, p, t, dt, dx, dy, par):
         Aucun argument n'est modifié.
     """
     # 1. Ce qui « ne va pas » dans la vitesse : sa divergence
-    div = compute_divergence(u_2star, v_2star, dx, dy, par)
+    div = compute_divergence(u_2star, v_2star, x, y, par)
 
     # 2. La pression qui compense cette divergence (Poisson)
-    p_new = solve_pressure(div, p, dt, dx, dy, par)
+    p_new = solve_pressure(div, p, dt, x, y, par)
 
     # 3 + 4. Gradient de pression, correction de la vitesse, CL
-    u_new, v_new = correct_velocity(u_2star, v_2star, p_new, t, dt, dx, dy, par)
+    u_new, v_new = correct_velocity(u_2star, v_2star, p_new, t, dt, x, y, par)
 
     return u_new, v_new, p_new
 
@@ -293,7 +280,8 @@ def pressure_step(u_2star, v_2star, p, t, dt, dx, dy, par):
 # ==========================================================================
 # Outil de diagnostic (pour le rapport : comparer les schémas)
 # ==========================================================================
-def projection_error(u, v, dx, dy, par):
+
+def projection_error(u, v, x, y, par):
     """
     Maximum de |div| mesuré avec le schéma de divergence de la pression.
 
@@ -303,4 +291,4 @@ def projection_error(u, v, dx, dy, par):
 
     Retourne : float.
     """
-    return float(np.max(np.abs(compute_divergence(u, v, dx, dy, par))))
+    return float(np.max(np.abs(compute_divergence(u, v, x, y, par))))

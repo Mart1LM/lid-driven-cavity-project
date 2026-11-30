@@ -36,30 +36,35 @@ CONVENTIONS (voir INTERFACES.md)
 - La CL de vitesse est appliquée à l'instant t + dt (fin du pas), comme dans
   advection.py et pression.py. t est l'instant au DÉBUT du pas.
 """
-from schemas_espace import laplacian
+from schemas_espace import get_operators
 from schemas_temps_explicite import get_time_scheme
 from conditions_limite import apply_bc_velocity
+from ADI import diffusion_adi
 
 
-def F_diffusion(q, dx, dy, par):
+
+def F_diffusion(q, x, y, par):
     """
     Second membre de l'équation de diffusion : dq/dt = F(q) = nu * laplacien(q).
 
     Arguments :
-        q      : tuple (u, v), deux tableaux (nx, ny)
-        dx, dy : pas d'espace
-        par    : dictionnaire des paramètres (utilise par["nu"])
+        q    : tuple (u, v), deux tableaux (nx, ny)
+        x, y : coordonnées des nœuds, formes (nx,) et (ny,)
+        par  : dictionnaire des paramètres (utilise par["nu"] et
+               par["raffiner_le_maillage"], faux par défaut)
 
     Retourne : (du_dt, dv_dt), deux tableaux (nx, ny), nuls sur les parois.
     """
     u, v = q
     nu = par["nu"]
-    du_dt = nu * laplacian(u, dx, dy)
-    dv_dt = nu * laplacian(v, dx, dy)
+    lapl, _, _, _ = get_operators(par.get("raffiner_le_maillage", False))
+    du_dt = nu * lapl(u, x, y)
+    dv_dt = nu * lapl(v, x, y)
     return du_dt, dv_dt
 
 
-def diffusion_explicit(u_star, v_star, t, dt, dx, dy, par):
+
+def diffusion_explicit(u_star, v_star, t, dt, x, y, par, n=0):
     """
     Diffusion explicite : schéma en temps (par["time_scheme"]) appliqué à
     F_diffusion, puis CL de vitesse. Mêmes arguments et retour que diffusion_step.
@@ -67,7 +72,7 @@ def diffusion_explicit(u_star, v_star, t, dt, dx, dy, par):
     time_step = get_time_scheme(par["time_scheme"])
 
     def F(q):
-        return F_diffusion(q, dx, dy, par)
+        return F_diffusion(q, x, y, par)
 
     u_2star, v_2star = time_step((u_star, v_star), F, dt)
     apply_bc_velocity(u_2star, v_2star, t + dt, par)    # en place, sur nos tableaux
@@ -77,11 +82,11 @@ def diffusion_explicit(u_star, v_star, t, dt, dx, dy, par):
 # Correspondance « nom dans le .yml » -> fonction.
 # Plus tard : "adi": diffusion_adi   (voir schemas_implicites.py)
 DIFFUSION_METHODS = {
-    "explicit": diffusion_explicit,
+    "explicit": diffusion_explicit, "adi": diffusion_adi
 }
 
 
-def diffusion_step(u_star, v_star, t, dt, dx, dy, par):
+def diffusion_step(u_star, v_star, t, dt, x, y, par, n=0):
     """
     Étape 2 du pas fractionné : avance de dt l'équation
         du/dt = nu * laplacien(u)   (idem pour v).
@@ -104,4 +109,4 @@ def diffusion_step(u_star, v_star, t, dt, dx, dy, par):
             f"diffusion_method inconnue : '{name}'. "
             f"Choix possibles : {list(DIFFUSION_METHODS)}"
         )
-    return DIFFUSION_METHODS[name](u_star, v_star, t, dt, dx, dy, par)
+    return DIFFUSION_METHODS[name](u_star, v_star, t, dt, x, y, par, n)

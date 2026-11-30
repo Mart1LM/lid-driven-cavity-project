@@ -18,16 +18,16 @@ EXPECTED = {
     "t_end": float, "cfl": float, "fourier": float, "dt_max": float,
     "time_scheme": str, "advection_scheme": str, "diffusion_method": str,
     "poisson_solver": str, "tol": float, "maxiter": int, "omega": float,
-    "steady_tol": float, "every_n_steps": int, "out_dir": str,"snapshot_every_n_steps":int
+    "steady_tol": float, "every_n_steps": int, "out_dir": str,"snapshot_every_n_steps":int,"raffiner_le_maillage":bool, "stretch_x":float, "stretch_y":float
 }
+
 
 # Noms de méthodes autorisés (à compléter au fil du projet)
 ALLOWED_NAMES = {
     "time_scheme": ["euler", "rk2_heun","rk4"],
     "advection_scheme": ["upwind1", "centered2"],
-    "diffusion_method": ["explicit"],          # plus tard : "adi"
-    "poisson_solver": ["jacobi", "sor"],
-}
+    "diffusion_method": ["explicit","adi"],          # plus tard : "adi"
+    "poisson_solver": ["jacobi", "sor"]}
 
 
 def load_params(path: str) -> dict:
@@ -37,6 +37,7 @@ def load_params(path: str) -> dict:
     Arguments : path (str) : chemin du fichier .yml
     Retourne  : par (dict)
     """
+   
     with open(path, "r", encoding="utf-8") as f:
         par = yaml.safe_load(f)
     if not isinstance(par, dict):
@@ -63,8 +64,11 @@ def validate_params(par: dict) -> None:
         is_bool = isinstance(val, bool)
         if typ is str:
             ok = isinstance(val, str)
+        elif typ is bool :
+                    ok = is_bool
         elif typ is int:
             ok = isinstance(val, int) and not is_bool
+      
         else:
             ok = isinstance(val, (int, float)) and not is_bool
         if not ok:
@@ -84,7 +88,7 @@ def validate_params(par: dict) -> None:
         raise ValueError("nx et ny doivent être >= 4")
     if par["ramp_time"] < 0 or par["steady_tol"] < 0:
         raise ValueError("'ramp_time' et 'steady_tol' doivent être >= 0 (steady_tol = 0 : désactivé)")
-    if par["fourier"] > 0.25:
+    if par["fourier"] > 0.25 and par["diffusion_method"] == "explicit":
         raise ValueError("'fourier' > 0.25 : instable pour la diffusion explicite en 2D")
     if not 0.0 < par["omega"] < 2.0:
         raise ValueError("'omega' doit être dans ]0, 2[")

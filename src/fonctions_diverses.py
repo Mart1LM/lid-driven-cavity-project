@@ -15,25 +15,51 @@ import os
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
-
+from numba import njit
  
 # ----------------------------------------------------------------- grille et champs
+
 def make_grid(par: dict):
-    """Maillage uniforme, nœuds sur les parois : x[i] = i*dx, dx = Lx/(nx-1).
- 
+    """Maillage uniforme ou raffiné, nœuds sur les parois : x[0] = 0, x[-1] = Lx.
+    Si le maillage est uniforme, nœuds sur les parois : x[i] = i*dx, dx = Lx/(nx-1)
+
+    Paramètres facultatifs dans par :
+      "raffiner_le_maillage" (défaut False) : si False, maillage uniforme
+      x[i] = i*dx, dx = Lx/(nx-1). Si True, maillage raffiné aux parois
+      (étirement en tanh).
+      "stretch_x", "stretch_y" (défaut 2.0) : intensité du raffinement
+      (typiquement 1 à 3), utilisés seulement si raffiner_le_maillage = True.
+
     Retourne (x, y, dx, dy) avec x de forme (nx,) et y de forme (ny,).
+    Si raffiné, dx et dy sont les plus petits pas (utiles pour dt : CFL,
+    diffusion).
     """
-    x = np.linspace(0.0, par["Lx"], par["nx"])
-    y = np.linspace(0.0, par["Ly"], par["ny"])
-    return x, y, x[1] - x[0], y[1] - y[0]
- 
- 
+    if not par.get("raffiner_le_maillage", False):
+        # Maillage uniforme 
+        x = np.linspace(0.0, par["Lx"], par["nx"])
+        y = np.linspace(0.0, par["Ly"], par["ny"])
+        return x, y, x[1] - x[0], y[1] - y[0]
+
+    # Maillage raffiné aux deux parois
+    def axis(L, n, beta):
+        s = np.linspace(0.0, 1.0, n)
+        s = 0.5 * (1.0 + np.tanh(beta * (2.0 * s - 1.0)) / np.tanh(beta))
+        return L * s
+
+    x = axis(par["Lx"], par["nx"], par.get("stretch_x", 2.0))
+    y = axis(par["Ly"], par["ny"], par.get("stretch_y", 2.0))
+    return x, y, np.diff(x).min(), np.diff(y).min()
+
+
+
+
 def init_fields(nx: int, ny: int):
     """Fluide au repos : retourne trois tableaux (u, v, p) de zéros, de forme (nx, ny)."""
     return np.zeros((nx, ny)), np.zeros((nx, ny)), np.zeros((nx, ny))
  
  
 # ----------------------------------------------------------------- pas de temps
+
 def compute_dt(u: np.ndarray, v: np.ndarray, dx: float, dy: float, par: dict) -> float:
     """Plus grand pas de temps admissible (coefficients de sécurité cfl et fourier).
  
@@ -47,25 +73,28 @@ def compute_dt(u: np.ndarray, v: np.ndarray, dx: float, dy: float, par: dict) ->
     umax = max(np.abs(u).max(), par["U0"])
     vmax = max(np.abs(v).max(), par["U0"])
     dt = min(par["dt_max"], par["cfl"] * min(dx / umax, dy / vmax))
-    if par["diffusion_method"] == "explicit":
+    if par["fourier"] != None:
         dt = min(dt, par["fourier"] * min(dx, dy) ** 2 / par["nu"])
     return float(dt)
  
  
 # ----------------------------------------------------------------- diagnostics
-def kinetic_energy(u: np.ndarray, v: np.ndarray, dx: float, dy: float) -> float:
-    """Énergie cinétique par unité de masse : 1/2 * somme(u^2 + v^2) * dx * dy."""
-    return float(0.5 * np.sum(u ** 2 + v ** 2) * dx * dy)
+
+def kinetic_energy(u: np.ndarray, v: np.ndarray, x: list, y : list) -> float:
+    """Énergie cinétique 1/2 ∫∫ (u² + v²) dx dy, règle des trapèzes (maillage quelconque)."""
+    e = 0.5 * (u**2 + v**2)
+    return np.trapezoid(np.trapezoid(e, y, axis=1), x) 
  
- 
-def max_divergence(u: np.ndarray, v: np.ndarray, dx: float, dy: float) -> float:
+
+def max_divergence(u: np.ndarray, v: np.ndarray, x: list, y : list,raffiner:bool) -> float:
     """Max de |div u| sur les nœuds intérieurs : mesure la qualité de la projection.
     Utilise schemas_espace.divergence (fichier d'un coéquipier)."""
-    from schemas_espace import divergence
-    d = divergence(u, v, dx, dy)
+    from schemas_espace import get_operators
+    _, _, _, divergence = get_operators(raffiner)
+    d = divergence(u, v, x, y)
     return float(np.abs(d[1:-1, 1:-1]).max())
  
- 
+@njit
 def steady_residual(u: np.ndarray, u_new: np.ndarray, dt: float) -> float:
     """res_steady = max|u_new - u| / dt : tend vers 0 quand l'écoulement devient stationnaire."""
     return float(np.abs(u_new - u).max() / dt)
@@ -121,12 +150,42 @@ def plot_velocity(u, v, x, y, path: str) -> None:
     ax.set_ylabel("y (m)")
     fig.savefig(path, dpi=150)
     plt.close(fig)
+
+def resample_uniform(field, x, y, n_x=None, n_y=None):
+    """
+    Interpole linéairement un champ (nx, ny), défini sur un maillage non uniforme
+    (x, y), vers une grille uniforme. Sert uniquement au tracé des lignes de
+    courant (matplotlib.streamplot exige une grille régulière).
+
+    Arguments :
+        field    : champ, shape (nx, ny), field[i, j] <-> (x[i], y[j])
+        x, y     : coordonnées des nœuds, shapes (nx,) et (ny,)
+        n_x, n_y : nombre de points de la grille uniforme (défaut : nx, ny)
+
+    Retourne : (x_u, y_u, field_u), field_u de shape (n_x, n_y).
+    """
+    n_x = n_x or len(x)
+    n_y = n_y or len(y)
+    x_u = np.linspace(x[0], x[-1], n_x)
+    y_u = np.linspace(y[0], y[-1], n_y)
+
+    tmp = np.empty((n_x, len(y)))          # interpolation en x, colonne par colonne
+    for j in range(len(y)):
+        tmp[:, j] = np.interp(x_u, x, field[:, j])
+    out = np.empty((n_x, n_y))             # puis en y, ligne par ligne
+    for i in range(n_x):
+        out[i, :] = np.interp(y_u, y, tmp[i, :])
+    return x_u, y_u, out
  
- 
-def plot_streamlines(u, v, x, y, path: str) -> None:
+def plot_streamlines(u, v, x, y,raffiner,path: str) -> None:
     """Lignes de courant (streamplot attend des tableaux [y, x] : d'où les transposées)."""
     fig, ax = plt.subplots(figsize=(6, 5), constrained_layout=True)
-    ax.streamplot(x, y, u.T, v.T, color="tab:blue", density=1.5, linewidth=0.8)
+    if not raffiner :
+        ax.streamplot(x, y, u.T, v.T, color="tab:blue", density=1.5, linewidth=0.8)
+    else: 
+        x_u, y_u, u_u = resample_uniform(u, x, y)
+        _,   _,   v_u = resample_uniform(v, x, y)
+        ax.streamplot(x_u, y_u, u_u.T, v_u.T, color="tab:blue", density=1.5, linewidth=0.8)
     ax.set_xlabel("x (m)")
     ax.set_ylabel("y (m)")
     ax.set_xlim(x[0], x[-1])

@@ -6,7 +6,7 @@ ramp_time: 1.0
 dt_max: 1.0
 time_scheme: rk4
 advection_scheme: centered2
-diffusion_method: explicit
+diffusion_method: adi
 poisson_solver: sor
 tol: 1.0e-06
 maxiter: 5000
