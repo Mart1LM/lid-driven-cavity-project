@@ -80,7 +80,7 @@ from poisson import optimal_omega
 # Paramètres communs à tous les cas (voir INTERFACES section 2.6).
 BASE = {
     "Lx": 1.0, "Ly": 1.0, "rho": 1.0, "U0": 1.0,
-    "ramp_time": 0.0,                    # démarrage brutal du couvercle
+    "ramp_time": 1.0,                    # démarrage brutal du couvercle
     "dt_max": 1.0,                       # grand : ce sont cfl et fourier qui fixent dt
     "time_scheme": "rk2_heun",
     "advection_scheme": "upwind1",
@@ -111,9 +111,9 @@ T_END_DEFAULT = 100.0
 
 # Presets : listes d'axes ; t_end = None -> T_END_BY_RE, sinon durée fixe.
 PRESETS = {
-    "smoke":    {"re": [100.0],               "nx": [17, 33],      "levels": ["ref"],                    "t_end": 2.0},
+    "smoke":    {"re": [100.0],               "nx": [17, 33],      "levels": ["ref"],                    "t_end": None},
     "standard": {"re": [100.0, 400.0, 1000.0], "nx": [33, 65],      "levels": ["ref", "div2"],           "t_end": None},
-    "full":     {"re": [100.0, 400.0, 1000.0,3200,5000,7500,10000,50000], "nx": [33, 65, 129,257], "levels": ["ref"],   "t_end": None},
+    "full":     {"re": [1000.0,3200,5000,7500], "nx": [33, 65, 129,257], "levels": ["ref"],   "t_end": None},
     "stress":   {"re": [100.0, 1000.0, 5000.0], "nx": [33, 65],     "levels": ["ref", "plus", "extreme"], "t_end": 20.0},
 }
 

@@ -241,6 +241,7 @@ def sor(b, p0, dx, dy, tol, maxiter, omega, history=None):
 
     Retourne : (p, n_iter, res_poisson)
     """
+    
     return _iterate(_sweep_sor, b, p0, dx, dy, tol, maxiter,
                     omega=omega, history=history)
 

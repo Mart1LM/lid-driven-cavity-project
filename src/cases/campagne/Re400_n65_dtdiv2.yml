@@ -10,7 +10,7 @@ diffusion_method: explicit
 poisson_solver: sor
 tol: 1.0e-06
 maxiter: 5000
-steady_tol: 1.0e-06
+steady_tol: 4.0e-05
 every_n_steps: 100
 snapshot_every_n_steps: 100
 nx: 65
@@ -20,4 +20,4 @@ t_end: 80.0
 cfl: 0.2
 fourier: 0.1
 omega: 1.9065
-out_dir: results/campagne_2/Re400_n65_dtdiv2
+out_dir: results/campagne_2_full/Re400_n65_dtdiv2

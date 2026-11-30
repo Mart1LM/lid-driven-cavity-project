@@ -2,7 +2,7 @@ Lx: 1.0
 Ly: 1.0
 rho: 1.0
 U0: 1.0
-ramp_time: 0.0
+ramp_time: 1.0
 dt_max: 1.0
 time_scheme: rk4
 advection_scheme: centered2
