@@ -11,6 +11,9 @@ PLAN DU FICHIER
   2. Les conditions aux limites, dont le couvercle instationnaire -> en-tête, ci-dessous
   3. Le code : solve_tridiagonal, half_step_x, half_step_y,
                set_intermediate_walls, two_half_steps, adi_step, diffusion_adi
+  4. [MODIF maillage raffiné] Section « Maillage raffiné » : second_diff_coeffs,
+               half_step_x_variable, half_step_y_variable, set_intermediate_walls_variable,
+               two_half_steps_variable, adi_step_variable (en tête de fichier : section 4)
 
 1. LE SCHÉMA (cours 6.3 et 6.3.1)
 =================================
@@ -115,10 +118,32 @@ COMMENT L'UTILISER (3 réglages)
 Le numéro de pas n est transmis par main (advance_one_step -> diffusion_step -> diffusion_adi).
 par["time_scheme"] est IGNORÉ pour la diffusion en ADI (le schéma est son propre schéma en temps).
 
+4. MAILLAGE RAFFINÉ (orthogonal non uniforme)   [MODIF maillage raffiné]
+==============================================================================
+Seule la différence seconde change. Au nœud i, avec hm = x[i]-x[i-1] et hp = x[i+1]-x[i] :
+    (Ax phi)[i] = cm*phi[i-1] - (cm+cp)*phi[i] + cp*phi[i+1],
+    cm = 2/(hm*(hm+hp)),   cp = 2/(hp*(hm+hp))
+(formule des 3 points non uniformes ; si hm = hp = dx, cm = cp = 1/dx^2 : on retrouve le cas uniforme).
+Le nombre de Fourier unique Fo devient, pour chaque nœud intérieur, un COUPLE (fm, fp) :
+    fm = nu*dt*cm,   fp = nu*dt*cp          (tableaux de longueur n-2, un par nœud intérieur)
+noté wx = (fxm, fxp) en x et wy = (fym, fyp) en y dans le code.
+ - demi-pas implicite : la matrice reste tridiagonale, mais à coefficients VARIABLES :
+       sous-diagonale -fm/2,  diagonale 1 + (fm+fp)/2,  sur-diagonale -fp/2
+   (uniforme : -Fo/2, 1+Fo, -Fo/2). Le terme explicite est (fm*phi[j-1] - (fm+fp)*phi[j]
+   + fp*phi[j+1])/2 dans l'autre direction.
+ - parois intermédiaires (6.3.4) : en soustrayant les deux demi-pas, les termes en Ax s'annulent
+   et il reste, quelle que soit la forme de Ay (uniforme ou non) :
+       phi_demi = (phi_n + phi_n+1)/2 - (1/4) * (a dt Ay) (phi_n+1 - phi_n)
+   où (a dt Ay) est l'opérateur non uniforme le long de la paroi. La formule du cours reste exacte.
+ - l'aiguillage uniforme / raffiné se fait dans diffusion_adi (par["raffiner_le_maillage"]).
+   Le code d'origine (maillage uniforme) n'est pas modifié : adi_step et les demi-pas d'origine
+   gardent leur signature.
+
 CONVENTIONS (voir INTERFACES.md)
 --------------------------------
 - Tableaux (nx, ny), [i, j] <-> point (x[i], y[j]).
 - Aucun argument n'est modifié : on renvoie de nouveaux tableaux.
+- [MODIF maillage raffiné] diffusion_adi reçoit x, y (tableaux 1D) et non plus dx, dy (INTERFACES 1b.2).
 """
 import numpy as np
 
@@ -130,30 +155,36 @@ from conditions_limite import apply_bc_velocity
 # ==========================================================================
 def solve_tridiagonal(a, b, c, d):
     """
-    Résout T x = d pour une matrice tridiagonale T à coefficients CONSTANTS :
+    Résout T x = d pour une matrice tridiagonale T :
     a sur la sous-diagonale, b sur la diagonale, c sur la sur-diagonale.
+    [MODIF maillage raffiné] a, b, c peuvent être des NOMBRES (coefficients constants, maillage
+    uniforme, comportement d'origine) ou des TABLEAUX de forme (m,) (maillage raffiné) :
+    a[i], b[i], c[i] sont les coefficients de la ligne i (a[0] et c[m-1] ne servent pas).
 
     L'algorithme de Thomas est une élimination de Gauss simplifiée : une passe
     « descendante » qui élimine la sous-diagonale, puis une remontée.
 
     Arguments :
-        a, b, c : nombres (coefficients de la matrice)
+        a, b, c : nombres ou tableaux (m,) (coefficients de la matrice)
         d       : tableau (m, k). Chaque COLONNE est un second membre : on résout
                   donc k systèmes de taille m en même temps (les k lignes de la grille).
 
     Retourne : x, tableau (m, k), solution de chaque système.
     """
     m = d.shape[0]
+    # [MODIF maillage raffiné] un nombre est étendu en tableau (m,) : même code pour les deux cas
+    # (pour des nombres, le résultat est identique bit à bit à l'ancienne version).
+    a, b, c = (np.broadcast_to(coef, (m,)) for coef in (a, b, c))
     c_prime = np.zeros(m)
     d_prime = np.zeros_like(d)
 
     # passe descendante
-    c_prime[0] = c / b
-    d_prime[0] = d[0] / b
+    c_prime[0] = c[0] / b[0]                      # [MODIF maillage raffiné] c[0], b[0] au lieu de c, b
+    d_prime[0] = d[0] / b[0]
     for i in range(1, m):
-        denom = b - a * c_prime[i - 1]
-        c_prime[i] = c / denom
-        d_prime[i] = (d[i] - a * d_prime[i - 1]) / denom
+        denom = b[i] - a[i] * c_prime[i - 1]      # [MODIF maillage raffiné] coefficients de la ligne i
+        c_prime[i] = c[i] / denom
+        d_prime[i] = (d[i] - a[i] * d_prime[i - 1]) / denom
 
     # remontée
     x = np.zeros_like(d)
@@ -273,6 +304,135 @@ def two_half_steps(phi_n, phi_np, fo_x, fo_y):
 
 
 # ==========================================================================
+# [MODIF maillage raffiné] Maillage raffiné : versions « variables » des fonctions ci-dessus
+# (section 4 de l'en-tête). Les fonctions d'origine ne sont PAS modifiées.
+# ==========================================================================
+def second_diff_coeffs(x):
+    """
+    Coefficients de la différence seconde non uniforme aux nœuds INTÉRIEURS d'un maillage 1D :
+        (A phi)[i] = cm[i]*phi[i-1] - (cm[i]+cp[i])*phi[i] + cp[i]*phi[i+1]
+    avec hm = x[i]-x[i-1], hp = x[i+1]-x[i], cm = 2/(hm(hm+hp)), cp = 2/(hp(hm+hp)).
+
+    Argument : x, tableau (n,) des coordonnées des nœuds.
+    Retourne : (cm, cp), deux tableaux (n-2,) (un coefficient par nœud intérieur).
+    Si le maillage est uniforme, cm = cp = 1/dx^2.
+    """
+    h = np.diff(x)
+    hm, hp = h[:-1], h[1:]
+    return 2.0 / (hm * (hm + hp)), 2.0 / (hp * (hm + hp))
+
+
+def half_step_x_variable(phi, wx, wy):
+    """
+    Comme half_step_x, sur maillage non uniforme.
+        (I - (nu dt/2) Ax) phi_new = (I + (nu dt/2) Ay) phi        (nœuds intérieurs)
+
+    Arguments :
+        phi    : champ (nx, ny), mêmes conventions de parois que half_step_x
+        wx, wy : couples (fm, fp) = (nu*dt*cm, nu*dt*cp), tableaux (nx-2,) pour wx et (ny-2,)
+                 pour wy (remplacent les nombres de Fourier fo_x et fo_y)
+
+    Retourne : nouveau tableau (nx, ny) ; les parois sont recopiées de phi.
+    """
+    fxm, fxp = wx
+    fym, fyp = wy
+    inner = phi[1:-1, 1:-1]
+    # membre de droite : phi + (1/2)*(fym*phi[j-1] - (fym+fyp)*phi[j] + fyp*phi[j+1])
+    # (fym, fyp dépendent de j : ils sont étalés le long de l'axe 1)
+    rhs = inner + 0.5 * (fym[None, :] * phi[1:-1, :-2]
+                         - (fym + fyp)[None, :] * inner
+                         + fyp[None, :] * phi[1:-1, 2:])
+    # parois x = 0 (nœud i = 1, coefficient fxm[0]) et x = Lx (nœud i = nx-2, coefficient fxp[-1])
+    rhs[0, :] += 0.5 * fxm[0] * phi[0, 1:-1]
+    rhs[-1, :] += 0.5 * fxp[-1] * phi[-1, 1:-1]
+
+    new = phi.copy()
+    new[1:-1, 1:-1] = solve_tridiagonal(-0.5 * fxm, 1.0 + 0.5 * (fxm + fxp), -0.5 * fxp, rhs)
+    return new
+
+
+def half_step_y_variable(phi, wx, wy):
+    """
+    Comme half_step_y, sur maillage non uniforme : demi-pas en x sur le tableau transposé,
+    avec wx et wy échangés. Arguments et retour : comme half_step_x_variable.
+    """
+    return np.ascontiguousarray(half_step_x_variable(phi.T, wy, wx).T)
+
+
+def set_intermediate_walls_variable(phi_half, phi_n, phi_np, w_along):
+    """
+    Comme set_intermediate_walls, sur maillage non uniforme (relation 6.3.4) :
+        phi_demi = (phi_n + phi_n+1)/2 - (1/4) * (nu dt A_along)(phi_n+1 - phi_n)
+    où A_along est la différence seconde non uniforme LE LONG de la paroi (axe 1).
+
+    Arguments :
+        phi_half, phi_n, phi_np : comme set_intermediate_walls (phi_half MODIFIÉ en place)
+        w_along : couple (fm, fp) de la direction de la paroi (axe 1), tableaux (n_axe1 - 2,)
+    """
+    fam, fap = w_along
+    change = phi_np - phi_n
+    for i in (0, -1):
+        # (nu dt A_along) appliqué à la variation de la paroi, nœuds intérieurs de la paroi
+        along_wall = (fam * change[i, :-2]
+                      - (fam + fap) * change[i, 1:-1]
+                      + fap * change[i, 2:])
+        phi_half[i, 1:-1] = 0.5 * (phi_n[i, 1:-1] + phi_np[i, 1:-1]) - 0.25 * along_wall
+
+
+def two_half_steps_variable(phi_n, phi_np, wx, wy):
+    """
+    Comme two_half_steps, sur maillage non uniforme (première direction implicite : x, axe 0).
+    Arguments : phi_n, phi_np comme two_half_steps ; wx, wy : couples (fm, fp) (voir half_step_x_variable).
+    Retourne : nouveau tableau (nx, ny).
+    """
+    mid = phi_n.copy()
+    set_intermediate_walls_variable(mid, phi_n, phi_np, wy)
+    half = half_step_x_variable(mid, wx, wy)
+
+    half[:, 0] = phi_np[:, 0]                    # parois y à t + dt (CL de l'implicite en y)
+    half[:, -1] = phi_np[:, -1]
+
+    return half_step_y_variable(half, wx, wy)
+
+
+def adi_step_variable(u_star, v_star, t, dt, x, y, par, first_axis):
+    """
+    Comme adi_step, sur maillage non uniforme.
+
+    Arguments : comme adi_step, mais x (nx,) et y (ny,) (coordonnées des nœuds) à la place de dx, dy.
+    Retourne : (u_2star, v_2star), NOUVEAUX tableaux (nx, ny). Les arguments ne sont pas modifiés.
+    Lève ValueError si first_axis n'est ni "x" ni "y".
+    """
+    if first_axis not in ("x", "y"):
+        raise ValueError(f"first_axis doit valoir 'x' ou 'y', pas '{first_axis}'")
+    # couples (fm, fp) = nu*dt*(cm, cp) : remplacent fo_x = nu*dt/dx^2 et fo_y = nu*dt/dy^2
+    cxm, cxp = second_diff_coeffs(x)
+    cym, cyp = second_diff_coeffs(y)
+    nu_dt = par["nu"] * dt
+    wx = (nu_dt * cxm, nu_dt * cxp)
+    wy = (nu_dt * cym, nu_dt * cyp)
+
+    # parois imposées à t puis à t + dt : identique à adi_step
+    u_n, v_n = u_star.copy(), v_star.copy()
+    u_np, v_np = u_star.copy(), v_star.copy()
+    apply_bc_velocity(u_n, v_n, t, par)
+    apply_bc_velocity(u_np, v_np, t + dt, par)
+
+    new_fields = []
+    for phi_n, phi_np in ((u_n, u_np), (v_n, v_np)):
+        if first_axis == "x":
+            new = two_half_steps_variable(phi_n, phi_np, wx, wy)
+        else:
+            # y d'abord : tableaux transposés, wx et wy échangés (comme dans adi_step)
+            new = np.ascontiguousarray(two_half_steps_variable(phi_n.T, phi_np.T, wy, wx).T)
+        new_fields.append(new)
+
+    u, v = new_fields
+    apply_bc_velocity(u, v, t + dt, par)         # parois propres en fin de pas
+    return u, v
+
+
+# ==========================================================================
 # Fonctions appelées par diffusion.py
 # ==========================================================================
 def adi_step(u_star, v_star, t, dt, dx, dy, par, first_axis):
@@ -317,22 +477,30 @@ def adi_step(u_star, v_star, t, dt, dx, dy, par, first_axis):
     return u, v
 
 
-def diffusion_adi(u_star, v_star, t, dt, dx, dy, par, n=0):
+def diffusion_adi(u_star, v_star, t, dt, x, y, par, n=0):
     """
     Étape 2 du pas fractionné par la méthode ADI. Même signature que diffusion.diffusion_step.
     La direction implicite initiale alterne à chaque pas (cours, 6.3.2) : n pair -> x d'abord,
     n impair -> y d'abord.
 
+    [MODIF maillage raffiné] Elle reçoit x, y (tableaux 1D) au lieu de dx, dy (INTERFACES 1b.2)
+    et choisit la version uniforme ou raffinée (INTERFACES 1b.3 : c'est une des fonctions
+    publiques autorisées à lire par["raffiner_le_maillage"]).
+
     Arguments :
         u_star, v_star : vitesse après l'étape 1, tableaux (nx, ny)
         t              : instant au début du pas (le couvercle est pris à t puis à t + dt)
         dt             : pas de temps
-        dx, dy         : pas d'espace
-        par            : dictionnaire des paramètres (voir adi_step)
+        x, y           : coordonnées des nœuds, tableaux (nx,) et (ny,)
+        par            : dictionnaire des paramètres (voir adi_step ; lit aussi
+                         par["raffiner_le_maillage"])
         n              : numéro du pas de temps (0, 1, 2...), transmis par main
 
     Retourne : (u_2star, v_2star), NOUVEAUX tableaux (nx, ny).
         u_star et v_star ne sont pas modifiés.
     """
     first_axis = "x" if n % 2 == 0 else "y"
-    return adi_step(u_star, v_star, t, dt, dx, dy, par, first_axis)
+    if par["raffiner_le_maillage"]:                                  # [MODIF maillage raffiné]
+        return adi_step_variable(u_star, v_star, t, dt, x, y, par, first_axis)
+    # maillage uniforme : code d'origine inchangé, avec dx, dy déduits de x, y (cf. INTERFACES 1b.2)
+    return adi_step(u_star, v_star, t, dt, x[1] - x[0], y[1] - y[0], par, first_axis)
