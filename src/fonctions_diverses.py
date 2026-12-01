@@ -6,7 +6,7 @@ Pas de temps    : compute_dt
 Diagnostics     : kinetic_energy, max_divergence, steady_residual
 Validation      : ghia_reference, centerline_profiles
 Tracés          : plot_velocity, plot_streamlines, plot_pressure, plot_history,
-                  plot_ghia_comparison
+                  plot_ghia_comparison, plot_mesh
 Sauvegardes     : save_fields, load_fields
  
 Convention : tous les champs ont la forme (nx, ny) et [i, j] <-> point (x[i], y[j]).
@@ -73,7 +73,7 @@ def compute_dt(u: np.ndarray, v: np.ndarray, dx: float, dy: float, par: dict) ->
     umax = max(np.abs(u).max(), par["U0"])
     vmax = max(np.abs(v).max(), par["U0"])
     dt = min(par["dt_max"], par["cfl"] * min(dx / umax, dy / vmax))
-    if par["fourier"] != None:
+    if par["diffusion_method"] == "explicit":
         dt = min(dt, par["fourier"] * min(dx, dy) ** 2 / par["nu"])
     return float(dt)
  
@@ -84,7 +84,23 @@ def kinetic_energy(u: np.ndarray, v: np.ndarray, x: list, y : list) -> float:
     """Énergie cinétique 1/2 ∫∫ (u² + v²) dx dy, règle des trapèzes (maillage quelconque)."""
     e = 0.5 * (u**2 + v**2)
     return np.trapezoid(np.trapezoid(e, y, axis=1), x) 
- 
+
+def lid_power(u, x, y, U_lid, par, corner_frac=0.0):
+    """Puissance injectée par le couvercle, par unité de profondeur :
+    P = integrale rho*nu*(du/dy)|y=L * U_lid dx.
+    - du/dy : différence décentrée d'ordre 2 avec les vrais pas (exacte pour un profil quadratique) ;
+    - les 2 nœuds de coin sont toujours exclus (du/dy y est singulier) ; corner_frac = 0.02
+      exclut en plus 2 % de Lx de chaque côté : domaine d'intégration identique quel que soit
+      le maillage, à utiliser pour comparer un maillage uniforme et un maillage raffiné."""
+    h1, h2 = y[-1] - y[-2], y[-2] - y[-3]
+    dudy = ((2 * h1 + h2) / (h1 * (h1 + h2))) * u[:, -1] \
+        - ((h1 + h2) / (h1 * h2)) * u[:, -2] + (h1 / (h2 * (h1 + h2))) * u[:, -3]
+    f = par["rho"] * par["nu"] * dudy * U_lid
+    cut = corner_frac * (x[-1] - x[0])
+    keep = (x >= x[0] + cut) & (x <= x[-1] - cut)
+    keep[0] = keep[-1] = False
+    return float(np.trapezoid(f[keep], x=x[keep]))
+
 
 def max_divergence(u: np.ndarray, v: np.ndarray, x: list, y : list,raffiner:bool) -> float:
     """Max de |div u| sur les nœuds intérieurs : mesure la qualité de la projection.
@@ -212,7 +228,7 @@ def plot_history(history: dict, path: str) -> None:
  
     history : dict de listes avec les clés 't', 'res_steady', 'div_max', 'ke'.
     """
-    fig, axes = plt.subplots(3, 1, figsize=(7, 8), sharex=True, constrained_layout=True)
+    fig, axes = plt.subplots(4, 1, figsize=(7, 8), sharex=True, constrained_layout=True)
     t = np.asarray(history["t"])
     floor = 1e-300                                    # évite log(0)
     axes[0].semilogy(t, np.maximum(history["res_steady"], floor))
@@ -222,6 +238,9 @@ def plot_history(history: dict, path: str) -> None:
     axes[2].plot(t, history["ke"])
     axes[2].set_ylabel("énergie cinétique")
     axes[2].set_xlabel("t (s)")
+    axes[3].plot(t, history["P"])
+    axes[3].set_ylabel("puissance injectée par le couvercle")
+    axes[3].set_xlabel("t (s)")
     for ax in axes:
         ax.grid(alpha=0.3)
     fig.savefig(path, dpi=150)
@@ -248,7 +267,42 @@ def plot_ghia_comparison(u, v, x, y, Re: float, path: str) -> None:
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
+def plot_mesh(x, y, raffiner: bool, Re:float, path: str) -> None:
+    """
+    Trace le maillage de calcul et l'enregistre.
 
+    Si raffiner = False : affiche un maillage uniforme.
+    Si raffiner = True  : affiche le maillage raffiné aux parois.
+
+    Arguments :
+        x, y     : coordonnées des nœuds du maillage.
+        raffiner : booléen indiquant si le maillage est raffiné.
+        path     : chemin du fichier de sortie (.png).
+
+    """
+    
+
+    if raffiner:
+        fig, ax = plt.subplots(figsize=(6, 6), constrained_layout=True)
+        ax.set_title(f"Re = {Re:g}")
+   
+        # Tracé des lignes du maillage
+        for xi in x:
+            ax.axvline(xi, color="tab:blue", linewidth=0.5)
+
+        for yi in y:
+            ax.axhline(yi, color="tab:blue", linewidth=0.5)
+
+        ax.set_xlabel("x (m)")
+        ax.set_ylabel("y (m)")
+        ax.set_xlim(x[0], x[-1])
+        ax.set_ylim(y[0], y[-1])
+        ax.set_aspect("equal")
+
+        fig.savefig(path, dpi=150)
+        plt.close(fig)
+
+        print(f"Maillage enregistré : {path}")
  
 def plot_transient_animation(snapshots, x, y, path, fps=5):
     """
@@ -347,17 +401,36 @@ def plot_transient_animation(snapshots, x, y, path, fps=5):
 
     print(f"Animation enregistrée : {path}")
 
+def resample_to_uniform(field, x, y, x_uniform, y_uniform):
+    """
+    Interpole un champ défini sur un maillage non uniforme
+    vers un maillage uniforme.
 
+    field : tableau de forme (nx, ny)
+    """
+    # Première interpolation suivant y
+    temp = np.empty((len(x), len(y_uniform)))
 
+    for i in range(len(x)):
+        temp[i, :] = np.interp(
+            y_uniform, y, field[i, :]
+        )
+
+    # Deuxième interpolation suivant x
+    result = np.empty((len(x_uniform), len(y_uniform)))
+
+    for j in range(len(y_uniform)):
+        result[:, j] = np.interp(
+            x_uniform, x, temp[:, j]
+        )
+
+    return result
 
 def plot_transient_streamlines(snapshots, x, y, path, fps=5):
     """
     Génère une animation GIF des lignes de courant au cours du temps.
-
-    Chaque snapshot contient :
-        t : instant de simulation
-        u : champ de vitesse horizontale
-        v : champ de vitesse verticale
+    Les champs sont interpolés sur un maillage uniforme pour
+    être compatibles avec matplotlib.streamplot().
     """
 
     if len(snapshots) < 2:
@@ -367,21 +440,39 @@ def plot_transient_streamlines(snapshots, x, y, path, fps=5):
 
     fig, ax = plt.subplots(figsize=(6, 5), constrained_layout=True)
 
+    # Maillage uniforme pour la visualisation
+    x_uniform = np.linspace(x[0], x[-1], len(x))
+    y_uniform = np.linspace(y[0], y[-1], len(y))
+
+    # Interpolation des champs de vitesse
+    snapshots_uniform = []
+
+    for s in snapshots:
+        u_uniform = resample_to_uniform(
+            s["u"], x, y, x_uniform, y_uniform
+        )
+        v_uniform = resample_to_uniform(
+            s["v"], x, y, x_uniform, y_uniform
+        )
+
+        snapshots_uniform.append({
+            "t": s["t"],
+            "u": u_uniform,
+            "v": v_uniform
+        })
+
     # Échelle de couleur commune à toutes les images
     vmax = max(
         np.sqrt(s["u"]**2 + s["v"]**2).max()
-        for s in snapshots
+        for s in snapshots_uniform
     )
     vmax = max(vmax, 1e-12)
-
-    # Maillage
-    X, Y = np.meshgrid(x, y)
 
     # Initialisation du graphique
     def draw_frame(k):
         ax.clear()
 
-        snap = snapshots[k]
+        snap = snapshots_uniform[k]
 
         speed = np.sqrt(snap["u"]**2 + snap["v"]**2)
 
@@ -389,7 +480,10 @@ def plot_transient_streamlines(snapshots, x, y, path, fps=5):
         im = ax.imshow(
             speed.T,
             origin="lower",
-            extent=[x[0], x[-1], y[0], y[-1]],
+            extent=[
+                x_uniform[0], x_uniform[-1],
+                y_uniform[0], y_uniform[-1]
+            ],
             cmap="viridis",
             vmin=0,
             vmax=vmax,
@@ -398,8 +492,8 @@ def plot_transient_streamlines(snapshots, x, y, path, fps=5):
 
         # Lignes de courant
         ax.streamplot(
-            x,
-            y,
+            x_uniform,
+            y_uniform,
             snap["u"].T,
             snap["v"].T,
             color="white",
@@ -410,22 +504,21 @@ def plot_transient_streamlines(snapshots, x, y, path, fps=5):
 
         ax.set_xlabel("x (m)")
         ax.set_ylabel("y (m)")
-        ax.set_xlim(x[0], x[-1])
-        ax.set_ylim(y[0], y[-1])
+        ax.set_xlim(x_uniform[0], x_uniform[-1])
+        ax.set_ylim(y_uniform[0], y_uniform[-1])
         ax.set_aspect("equal")
 
         ax.set_title(
             f"Lignes de courant - t = {snap['t']:.3f} s"
         )
 
-        # Barre de couleur
         return im
 
     # Animation
     anim = FuncAnimation(
         fig,
         draw_frame,
-        frames=len(snapshots),
+        frames=len(snapshots_uniform),
         interval=1000 / fps,
         blit=False,
         repeat=False
@@ -453,26 +546,3 @@ def load_fields(path: str):
     d = np.load(path)
     return d["u"], d["v"], d["p"], float(d["t"]), int(d["n"])
 
-# def make_run_dir(par):
-#     """
-#     Construit le chemin du sous-dossier de sortie d'une simulation.
-
-#     Le nom du sous-dossier résume les paramètres principaux du cas
-#     (Reynolds, grille, schémas, solveur de Poisson), par exemple
-#     results/Re100_65x65_rk2_heun_upwind1_sor.
-
-#     Parameters
-#     ----------
-#     par : dict
-#         Dictionnaire des paramètres lu dans le .yml (clés Re, nx, ny,
-#         time_scheme, advection_scheme, poisson_solver, out_dir).
-
-#     Returns
-#     -------
-#     run_dir : str
-#         Chemin du sous-dossier, de la forme out_dir/<nom_du_cas>.
-#     """
-#     name = (f"Re{par['Re']:g}_{par['nx']}x{par['ny']}"
-#             f"_{par['time_scheme']}_{par['advection_scheme']}"
-#             f"_{par['poisson_solver']}")
-#     return os.path.join(par["out_dir"], name)

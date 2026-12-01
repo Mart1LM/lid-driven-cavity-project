@@ -24,7 +24,7 @@ def lid_velocity(t: float, par: dict) -> float:
     ramp = par["ramp_time"]
     if ramp <= 0.0 or t >= 5*ramp:
         return par["U0"]
-    return par["U0"] * 0.5 * (1.0 - np.exp( t / ramp))
+    return par["U0"] * 0.5 * (1.0 - np.exp( -t / ramp))
  
  
 def apply_bc_velocity(u: np.ndarray, v: np.ndarray, t: float, par: dict) -> None:

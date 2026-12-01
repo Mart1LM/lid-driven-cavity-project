@@ -2,7 +2,7 @@ import numpy as np
 from numba import njit
 
 
-@njit
+
 def euler(q, F, dt):
     """
     Euler explicite, ordre 1 : q^{n+1} = q^n + dt * F(q^n).

@@ -1,0 +1,8 @@
+# Dépendances du projet « cavité entraînée 2D » (Python >= 3.10)
+# Installation :  pip install -r requirements.txt
+
+numpy>=2.0        # np.trapezoid (absent des versions 1.x)
+numba>=0.60       # noyaux de calcul @njit ; 0.60 = première version compatible NumPy 2
+matplotlib>=3.8   # figures, animations
+Pillow>=10.0      # écriture des GIF (matplotlib.animation.PillowWriter)
+PyYAML>=6.0       # lecture des fichiers de cas .yml

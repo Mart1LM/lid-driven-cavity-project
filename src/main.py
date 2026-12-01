@@ -56,7 +56,7 @@ def main(config_path: str):
     out = par["out_dir"]
     os.makedirs(out, exist_ok=True)
     print(f"Sorties dans : {out}")
-    history = {"t": [], "res_steady": [], "div_max": [], "ke": []}
+    history = {"t": [], "res_steady": [], "div_max": [], "ke": [], "P":[]}
     print(f"Cas : Re = {par['Re']:g}, grille {par['nx']}x{par['ny']}, "
           f"dx = {dx_min:.3e}, nu = {par['nu']:.3e}")
  
@@ -81,6 +81,8 @@ def main(config_path: str):
             history["res_steady"].append(res_steady)
             history["div_max"].append(fd.max_divergence(u, v, x, y,raffiner_le_maillage ))
             history["ke"].append(fd.kinetic_energy(u, v, x, y))
+            U_lid = cl.lid_velocity(t,par)
+            history["P"].append(fd.lid_power(u, x, y, U_lid, par, corner_frac=0.0))
             print(f"n = {n:6d}  t = {t:8.3f}  dt = {dt:.2e}  res_steady = {res_steady:.2e}  "
                   f"max|div| = {history['div_max'][-1]:.2e}")
         if res_steady < par["steady_tol"]:        # steady_tol = 0 : critère désactivé
@@ -99,6 +101,7 @@ def main(config_path: str):
     
     fd.plot_streamlines(u, v, x, y,raffiner_le_maillage, os.path.join(out, "streamlines.png"))
     fd.plot_pressure(p, x, y, os.path.join(out, "pressure.png"))
+    
     fd.plot_transient_animation(
         snapshots,
         x,
@@ -113,6 +116,12 @@ def main(config_path: str):
     y,
     os.path.join(out, "transient_streamlines.gif"),
     fps=5
+
+)
+    fd.plot_mesh(
+    x, y,
+    par.get("raffiner_le_maillage", False),par["Re"],
+    os.path.join(par["out_dir"], "maillage.png")
 )
     if history["t"]:
         fd.plot_history(history, os.path.join(out, "history.png"))

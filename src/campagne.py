@@ -93,12 +93,15 @@ BASE = {
     "tol": 1.0e-6, "maxiter": 5000,
     "steady_tol": 4*1.0e-5,
     "every_n_steps": 100,
-    "snapshot_every_n_steps": 100  # fréquence de la visualisation transitoire
+    "snapshot_every_n_steps": 100,  # fréquence de la visualisation transitoire,
+    "raffiner_le_maillage":True,
+    "stretch_x":1,
+    "stretch_y":1
 }
 
 # Niveaux de pas de temps : nom -> (cfl, fourier). fourier <= 0.25 (sinon validate_params refuse).
 DT_LEVELS = {
-    "ref":     (0.4, 0.20),   # valeurs du .yml de INTERFACES
+    "ref":     (0.4, 0.2),   # valeurs du .yml de INTERFACES
     "div2":    (0.2, 0.10),   # pas de temps ~2 fois plus petit
     "div4":    (0.1, 0.05),   # ~4 fois plus petit
     "plus":    (0.8, 0.25),   # plus grand : proche de la limite
@@ -112,8 +115,8 @@ T_END_DEFAULT = 100.0
 # Presets : listes d'axes ; t_end = None -> T_END_BY_RE, sinon durée fixe.
 PRESETS = {
     "smoke":    {"re": [100.0],               "nx": [17, 33],      "levels": ["ref"],                    "t_end": None},
-    "standard": {"re": [100.0, 400.0, 1000.0], "nx": [33, 65],      "levels": ["ref", "div2"],           "t_end": None},
-    "full":     {"re": [1000.0,3200,5000,7500], "nx": [33, 65, 129,257], "levels": ["ref"],   "t_end": None},
+    "standard": {"re": [100.0, 400.0, 1000.0], "nx": [33, 65],      "levels": ["ref","div2"],           "t_end": None},
+    "full":     {"re": [3200,5000,10000,7500], "nx": [65, 129], "levels": ["ref"],   "t_end": 40},
     "stress":   {"re": [100.0, 1000.0, 5000.0], "nx": [33, 65],     "levels": ["ref", "plus", "extreme"], "t_end": 20.0},
 }
 
@@ -388,7 +391,7 @@ def plot_profiles(records, out_dir):
          # Points de référence de Ghia et al. (1982), s'ils existent pour ce Re
         try:
             ref = fd.ghia_reference(re)
-            ax.plot(ref["u"], ref["y"], "ro", ms=4, zorder=5, label="Ghia et al. (1982)")
+            ax.plot(ref["u"], ref["y"], "bo", ms=4, zorder=5,markerfacecolor="none", label="Ghia et al. (1982)")
         except FileNotFoundError as err:
             print(f"Points de Ghia ignorés pour Re = {re:g} : {err}")
         ax.set_xlabel("u(x = Lx/2, y)")

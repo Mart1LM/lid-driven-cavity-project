@@ -14,23 +14,26 @@ schemas_espace (laplacian) et schemas_temps_explicite (euler, rk2_heun...).
 
     diffusion_step :  choisit la méthode selon par["diffusion_method"]
         "explicit" -> diffusion_explicit  (schéma en temps explicite appliqué à F_diffusion)
-        "adi"      -> (plus tard, voir INTERFACES section 7)
+        "adi"      -> diffusion_adi (ADI.py)
 
 POURQUOI UN DICTIONNAIRE DE MÉTHODES
 ------------------------------------
 diffusion_step garde TOUJOURS la même signature, que la méthode soit explicite
 ou implicite : main, advection et pression n'ont donc jamais à changer.
-Pour ajouter l'ADI : écrire diffusion_adi (dans schemas_implicites.py ou ici)
-avec la signature de diffusion_step, puis ajouter UNE ligne à DIFFUSION_METHODS.
+Pour ajouter une méthode : écrire une fonction avec la signature de diffusion_step,
+puis ajouter UNE ligne à DIFFUSION_METHODS.
 
 STABILITÉ
 ---------
-En explicite, il faut dt <= fourier * dx^2 / nu (fourier <= 1/4 en 2D).
+En explicite, il faut dt <= fourier * dx_min^2 / nu (fourier <= 1/4 en 2D).
 C'est compute_dt (fonctions_diverses) qui s'en occupe ; ici on ne vérifie rien.
 
 CONVENTIONS (voir INTERFACES.md)
 --------------------------------
 - Tableaux (nx, ny), [i, j] <-> point (x[i], y[j]).
+- [MODIF maillage raffiné] La géométrie voyage sous forme de tableaux x (nx,) et y (ny,), plus
+  jamais dx, dy (INTERFACES 1b.2). Ce fichier ne lit PAS par["raffiner_le_maillage"] (1b.3) :
+  l'aiguillage uniforme/raffiné est fait dans laplacian (explicite) et dans diffusion_adi (ADI).
 - Le laplacien est nul sur les parois : seuls les nœuds intérieurs avancent.
 - diffusion_step ne modifie pas ses arguments : elle renvoie de nouveaux tableaux.
 - La CL de vitesse est appliquée à l'instant t + dt (fin du pas), comme dans
@@ -43,15 +46,14 @@ from ADI import diffusion_adi
 
 
 
-def F_diffusion(q, x, y, par):
+def F_diffusion(q, x, y, par):                       # [MODIF maillage raffiné] dx, dy -> x, y
     """
     Second membre de l'équation de diffusion : dq/dt = F(q) = nu * laplacien(q).
 
     Arguments :
-        q    : tuple (u, v), deux tableaux (nx, ny)
-        x, y : coordonnées des nœuds, formes (nx,) et (ny,)
-        par  : dictionnaire des paramètres (utilise par["nu"] et
-               par["raffiner_le_maillage"], faux par défaut)
+        q      : tuple (u, v), deux tableaux (nx, ny)
+        x, y   : coordonnées des nœuds, tableaux (nx,) et (ny,)    [MODIF maillage raffiné]
+        par    : dictionnaire des paramètres (utilise par["nu"])
 
     Retourne : (du_dt, dv_dt), deux tableaux (nx, ny), nuls sur les parois.
     """
@@ -63,16 +65,16 @@ def F_diffusion(q, x, y, par):
     return du_dt, dv_dt
 
 
-
-def diffusion_explicit(u_star, v_star, t, dt, x, y, par, n=0):
+def diffusion_explicit(u_star, v_star, t, dt, x, y, par, n=0):   # [MODIF maillage raffiné] dx, dy -> x, y
     """
     Diffusion explicite : schéma en temps (par["time_scheme"]) appliqué à
-    F_diffusion, puis CL de vitesse. Mêmes arguments et retour que diffusion_step.
+    F_diffusion, puis CL de vitesse. Mêmes arguments et retour que diffusion_step
+    (n n'est pas utilisé en explicite).
     """
     time_step = get_time_scheme(par["time_scheme"])
 
     def F(q):
-        return F_diffusion(q, x, y, par)
+        return F_diffusion(q, x, y, par)             # [MODIF maillage raffiné] x, y au lieu de dx, dy
 
     u_2star, v_2star = time_step((u_star, v_star), F, dt)
     apply_bc_velocity(u_2star, v_2star, t + dt, par)    # en place, sur nos tableaux
@@ -80,13 +82,12 @@ def diffusion_explicit(u_star, v_star, t, dt, x, y, par, n=0):
 
 
 # Correspondance « nom dans le .yml » -> fonction.
-# Plus tard : "adi": diffusion_adi   (voir schemas_implicites.py)
 DIFFUSION_METHODS = {
     "explicit": diffusion_explicit, "adi": diffusion_adi
 }
 
 
-def diffusion_step(u_star, v_star, t, dt, x, y, par, n=0):
+def diffusion_step(u_star, v_star, t, dt, x, y, par, n=0):      # [MODIF maillage raffiné] dx, dy -> x, y
     """
     Étape 2 du pas fractionné : avance de dt l'équation
         du/dt = nu * laplacien(u)   (idem pour v).
@@ -95,8 +96,9 @@ def diffusion_step(u_star, v_star, t, dt, x, y, par, n=0):
         u_star, v_star : vitesse après l'étape 1, tableaux (nx, ny)
         t              : instant au début du pas
         dt             : pas de temps
-        dx, dy         : pas d'espace
+        x, y           : coordonnées des nœuds, tableaux (nx,) et (ny,)    [MODIF maillage raffiné]
         par            : dictionnaire des paramètres (diffusion_method, nu, time_scheme...)
+        n              : numéro du pas de temps (alternance x/y de l'ADI)
 
     Retourne : (u_2star, v_2star), NOUVEAUX tableaux (nx, ny).
         u_star et v_star ne sont pas modifiés.
@@ -109,4 +111,4 @@ def diffusion_step(u_star, v_star, t, dt, x, y, par, n=0):
             f"diffusion_method inconnue : '{name}'. "
             f"Choix possibles : {list(DIFFUSION_METHODS)}"
         )
-    return DIFFUSION_METHODS[name](u_star, v_star, t, dt, x, y, par, n)
+    return DIFFUSION_METHODS[name](u_star, v_star, t, dt, x, y, par, n)   # [MODIF maillage raffiné] x, y
